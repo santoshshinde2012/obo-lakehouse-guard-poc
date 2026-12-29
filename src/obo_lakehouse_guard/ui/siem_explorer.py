@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from typing import Any
 
 import httpx
@@ -17,12 +16,15 @@ st.set_page_config(
     page_title="OBO Lakehouse Guard — SIEM & Policy Explorer",
     page_icon="🛡️",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
 st.markdown(
     """
     <style>
+    header[data-testid="stHeader"] { visibility: hidden; }
+    .stMainBlockContainer { padding: 2.8rem 3rem !important; }
+    div[data-testid="stMetricValue"] { font-size: 1.65rem; }
     .stApp { background-color: #FFFFFF; color: #0F172A; }
     section[data-testid="stSidebar"] { background-color: #F8FAFC; border-right: 1px solid #E2E8F0; }
     h1, h2, h3 { color: #0F3F7D; font-weight: 600; }
@@ -33,7 +35,7 @@ st.markdown(
         padding: 12px 16px;
     }
     div[data-testid="stMetricValue"] { color: #0F3F7D; font-size: 1.75rem; }
-    table { font-size: 0.86rem !important; }
+    table { font-size: 1rem !important; }
     thead tr th { background-color: #F1F5F9 !important; color: #0F3F7D !important; font-weight: 600 !important; }
     </style>
     """,
@@ -43,7 +45,7 @@ st.markdown(
 settings = load_settings()
 GATEWAY_URL = settings.gateway_base_url
 IDP_URL = settings.idp_base_url
-EXPERIMENT_RESULTS_PATH = Path("data/experiment_results.json")
+EXPERIMENT_RESULTS_PATH = settings.data_dir / "experiment_results.json"
 
 
 def _get_json(url: str, timeout: float = 5.0) -> Any:
@@ -106,8 +108,8 @@ with st.sidebar:
     st.divider()
     st.markdown("**Active Local Stack**")
     st.code(
-        "OIDC IdP : :8082\n"
-        "Gateway  : :8102\n"
+        f"OIDC IdP : :{settings.idp_port}\n"
+        f"Gateway  : :{settings.gateway_port}\n"
         f"Postgres : :{settings.postgres_port}\n"
         "Delta    : orders_gold",
         language="text",
@@ -119,15 +121,15 @@ try:
     events = _get_json(f"{GATEWAY_URL}/v1/siem/events?limit=200")
     tools = _get_json(f"{GATEWAY_URL}/v1/tools")
     baselines = _get_json(f"{GATEWAY_URL}/v1/baselines/unprotected")
-except Exception as exc:
+except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
     st.error(f"Cannot reach MCP Policy Gateway at {GATEWAY_URL}: {exc}")
     st.stop()
 
 if selected_key == "overview":
     st.title("OBO Lakehouse Guard — Executive SIEM Overview")
     st.caption(
-        "Live telemetry from Delta Lake SIEM (data/delta/siem_audit_log) covering "
-        "RFC 8693 OBO tokens, PostgreSQL 17 native RLS, Delta Lake ABAC, and Namespaced MCP defenses."
+        "Local Delta audit events for "
+        "delegated tokens, PostgreSQL RLS, DuckDB filters on Delta and namespaced tools."
     )
 
     c1, c2, c3, c4, c5 = st.columns(5)
@@ -137,40 +139,42 @@ if selected_key == "overview":
     c4.metric("Shadowing Alerts", summary.get("security_alerts", 0))
     c5.metric("PII Fields Masked", summary.get("total_pii_fields_masked", 0))
 
-    st.subheader("Shared Service Principal vs. OBO Identity Passthrough")
-    comp_df = pd.DataFrame(
-        [
-            {
-                "Data Plane": "Delta Lake (orders_gold)",
-                "Attack / Test Scenario": "apac_rep queries EU orders",
-                "Shared Service Principal": f"{baselines.get('shared_sp_eu_orders_exposed', 0)} EU rows leaked",
-                "OBO Lakehouse Guard": "0 EU rows leaked",
-                "Enforcement Layer": "DuckDB ABAC predicate",
-            },
-            {
-                "Data Plane": "PostgreSQL 17 (refund_requests)",
-                "Attack / Test Scenario": "apac_rep queries EU refunds",
-                "Shared Service Principal": f"{baselines.get('shared_sp_eu_refunds_exposed', 0)} EU rows leaked",
-                "OBO Lakehouse Guard": "0 EU rows leaked",
-                "Enforcement Layer": "NOBYPASSRLS + SET LOCAL",
-            },
-            {
-                "Data Plane": "MCP Policy Gateway",
-                "Attack / Test Scenario": "Expired OBO JWT replay",
-                "Shared Service Principal": "Silent fallback to app SP",
-                "OBO Lakehouse Guard": "HTTP 401 (0 queries run)",
-                "Enforcement Layer": "RS256 JWKS, 0s leeway",
-            },
-            {
-                "Data Plane": "MCP Tool Registry",
-                "Attack / Test Scenario": "Rogue server / flat alias",
-                "Shared Service Principal": "Tool Capability Shadowing",
-                "OBO Lakehouse Guard": "HTTP 403 + SIEM Alert",
-                "Enforcement Layer": "Signed <server>.<tool>",
-            },
-        ]
+    st.subheader("EU fixture counts and APAC reader results")
+    st.caption(
+        "Live diagnostic counts omit the caller filter. The last EXP-1 run records "
+        "how many EU rows the gateway returned to the APAC reader."
     )
-    st.table(comp_df)
+    metrics = {}
+    if EXPERIMENT_RESULTS_PATH.exists():
+        report = json.loads(EXPERIMENT_RESULTS_PATH.read_text(encoding="utf-8"))
+        metrics = next(
+            (exp["metrics"] for exp in report["experiments"] if exp["id"] == "EXP-1"),
+            {},
+        )
+    st.table(
+        pd.DataFrame(
+            [
+                {
+                    "Data": "Orders",
+                    "Diagnostic": "DuckDB without the caller predicate",
+                    "EU rows": baselines["diagnostic_eu_orders"],
+                    "EU rows returned to APAC": metrics.get(
+                        "eu_orders_leaked", "Run EXP-1"
+                    ),
+                    "Control": "DuckDB caller predicate",
+                },
+                {
+                    "Data": "Refunds",
+                    "Diagnostic": "PostgreSQL admin connection",
+                    "EU rows": baselines["diagnostic_eu_refunds"],
+                    "EU rows returned to APAC": metrics.get(
+                        "eu_refunds_leaked", "Run EXP-1"
+                    ),
+                    "Control": "Transaction-local region and RLS",
+                },
+            ]
+        )
+    )
 
     col_l, col_r = st.columns([1.0, 1.0])
     with col_l:
@@ -191,14 +195,16 @@ if selected_key == "overview":
             st.table(p_df)
 
 elif selected_key == "experiments":
-    st.title("5 Verified Security Experiments Scorecard")
+    st.title("Five local security experiments")
     st.caption(
-        "End-to-end verification against live Local OIDC IdP (:8082), "
-        "PostgreSQL 17 native RLS (:5434), Delta Lake ABAC, and FastAPI MCP Policy Gateway (:8102)."
+        "Last HTTP run against the local issuer, PostgreSQL RLS, "
+        "DuckDB policy checks on Delta and the FastAPI gateway."
     )
 
     if not EXPERIMENT_RESULTS_PATH.exists():
-        st.warning("Run python scripts/run_experiments.py to populate live experiment results.")
+        st.warning(
+            "Run python scripts/run_experiments.py to populate live experiment results."
+        )
     else:
         report = json.loads(EXPERIMENT_RESULTS_PATH.read_text(encoding="utf-8"))
         exps = report.get("experiments", [])
@@ -206,9 +212,18 @@ elif selected_key == "experiments":
         passed = sum(1 for e in exps if e.get("passed"))
         m1, m2, m3, m4 = st.columns(4)
         m1.metric("Experiments Passed", f"{passed} / {len(exps)}")
-        m2.metric("Cross-Region Rows Leaked", report.get("summary", {}).get("cross_region_rows_leaked", 0))
-        m3.metric("Expired-Token Queries Run", report.get("summary", {}).get("expired_token_queries_executed", 0))
-        m4.metric("Shadowing Attacks Blocked", report.get("summary", {}).get("shadowing_attacks_blocked", 0))
+        m2.metric(
+            "Cross-Region Rows Leaked",
+            report.get("summary", {}).get("cross_region_rows_leaked", 0),
+        )
+        m3.metric(
+            "Queries reported on expiry",
+            report.get("summary", {}).get("expired_token_queries_executed", 0),
+        )
+        m4.metric(
+            "Shadowing Attacks Blocked",
+            report.get("summary", {}).get("shadowing_attacks_blocked", 0),
+        )
 
         st.subheader("Experiment Verification Matrix")
         rows = []
@@ -226,21 +241,25 @@ elif selected_key == "experiments":
 
         exp2 = next((e for e in exps if e["id"] == "EXP-2"), None)
         if exp2 and "comparison" in exp2:
-            st.subheader("Experiment 2 — PII Masking & ABAC Parity (Same Order: ORD-APAC-1001)")
+            st.subheader(
+                "Experiment 2 — PII Masking & ABAC Parity (Same Order: ORD-APAC-1001)"
+            )
             comp = exp2["comparison"]
             c_left, c_right = st.columns(2)
             with c_left:
                 st.markdown("**apac_rep (Tokenized & Masked — 3 PII fields masked)**")
                 st.json(comp["apac_rep_row"])
             with c_right:
-                st.markdown("**finance_admin (Authorized Audit View — 0 PII fields masked)**")
+                st.markdown(
+                    "**finance_admin (Authorized Audit View — 0 PII fields masked)**"
+                )
                 st.json(comp["finance_admin_row"])
 
 elif selected_key == "siem":
     st.title("Delta Lake SIEM Audit Trail")
     st.caption(
-        "Immutable append-only audit records in data/delta/siem_audit_log queried via DuckDB. "
-        "Maps user JWT sub -> MCP tool -> RLS/ABAC filter -> PII masked."
+        "The gateway appends each event to Delta Lake. "
+        "DuckDB reads the caller, tool, enforced region and count of masked fields."
     )
 
     if not events:
@@ -284,24 +303,35 @@ elif selected_key == "siem":
                 "http_status": "HTTP",
                 "username": "Actor",
                 "region_claim": "Region",
-                "rls_filter_applied": "RLS / ABAC Filter",
+                "rls_filter_applied": "Region filter",
                 "tool_name": "MCP Tool",
                 "row_count": "Rows",
                 "pii_fields_masked": "PII Masked",
             }
         )
-        st.table(view_df)
+        st.table(
+            view_df.style.map(
+                lambda value: (
+                    "background-color: #FFF0CC; color: #6E4300"
+                    if value == "DENY"
+                    else "background-color: #E1F4F0; color: #00584A"
+                    if value == "ALLOW"
+                    else "background-color: #F1F5F9; color: #334966"
+                ),
+                subset=["Decision"],
+            )
+        )
 
 elif selected_key == "playground":
-    st.title("Live OBO & Namespaced MCP Policy Playground")
+    st.title("OBO and namespaced HTTP tools")
     st.caption(
-        "Exchange a real RS256 OBO token from the Local OIDC IdP and invoke the live FastAPI MCP Policy Gateway."
+        "The local issuer exchanges a demo token. The gateway checks the delegated token before it dispatches the tool."
     )
 
     col_form, col_tools = st.columns([0.95, 1.35])
 
     with col_form:
-        st.subheader("Invoke MCP Tool with Live OBO Identity")
+        st.subheader("Invoke a tool as a demo user")
         persona = st.selectbox("Human Persona", ["apac_rep", "eu_rep", "finance_admin"])
         tool_choice = st.selectbox(
             "MCP Tool",
@@ -312,17 +342,30 @@ elif selected_key == "playground":
                 "approve_refund (Flat Shadowing Attack)",
             ],
         )
-        region_arg = st.selectbox("Requested Region Filter", ["(None)", "APAC", "EU", "NA"])
-        refund_id_arg = st.text_input("Refund ID (for oltp.approve_refund)", value="REF-EU-201")
-        simulate_expired = st.checkbox("Simulate Expired OBO Token (Fail-Closed 401 Test)", value=False)
+        region_arg = st.selectbox(
+            "Requested Region Filter", ["(None)", "APAC", "EU", "NA"]
+        )
+        refund_id_arg = st.text_input(
+            "Refund ID (for oltp.approve_refund)", value="REF-EU-201"
+        )
+        simulate_expired = st.checkbox(
+            "Simulate Expired OBO Token (Fail-Closed 401 Test)", value=False
+        )
 
         if st.button("Exchange OBO Token & Call Gateway", type="primary"):
-            actual_tool = "approve_refund" if tool_choice.startswith("approve_refund") else tool_choice
+            actual_tool = (
+                "approve_refund"
+                if tool_choice.startswith("approve_refund")
+                else tool_choice
+            )
             ttl = -10 if simulate_expired else 300
             obo_jwt = _exchange_obo_token(persona, ttl_seconds=ttl)
 
             args: dict[str, Any] = {}
-            if actual_tool in ("lakehouse.query_orders", "oltp.list_refunds") and region_arg != "(None)":
+            if (
+                actual_tool in ("lakehouse.query_orders", "oltp.list_refunds")
+                and region_arg != "(None)"
+            ):
                 args["region"] = region_arg
             if actual_tool in ("oltp.approve_refund", "approve_refund"):
                 args["refund_id"] = refund_id_arg

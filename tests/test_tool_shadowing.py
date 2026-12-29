@@ -20,7 +20,10 @@ from obo_lakehouse_guard.domain.models import (
     ToolRegistrationRequest,
 )
 from obo_lakehouse_guard.gateway.policy_engine import GatewayPolicyEnforcer
-from obo_lakehouse_guard.gateway.tool_registry import NamespacedToolRegistry, sign_tool_spec
+from obo_lakehouse_guard.gateway.tool_registry import (
+    NamespacedToolRegistry,
+    sign_tool_spec,
+)
 
 
 def _make_claims(scopes: list[str], *, sub: str = "user:apac_rep") -> OboClaims:
@@ -143,7 +146,9 @@ def test_policy_enforcer_scopes_schema_and_budgets() -> None:
     )
 
     with pytest.raises(ScopeDeniedError):
-        enforcer.authorize_invocation(_make_claims(["pg:refund:read"]), spec, {"refund_id": "R1"}, "s1")
+        enforcer.authorize_invocation(
+            _make_claims(["pg:refund:read"]), spec, {"refund_id": "R1"}, "s1"
+        )
 
     with pytest.raises(ToolSchemaError):
         enforcer.authorize_invocation(

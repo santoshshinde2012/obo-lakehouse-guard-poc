@@ -21,14 +21,17 @@ from obo_lakehouse_guard.domain.models import (
     ToolRegistrationRequest,
 )
 from obo_lakehouse_guard.gateway.policy_engine import GatewayPolicyEnforcer
-from obo_lakehouse_guard.gateway.tool_registry import NamespacedToolRegistry, sign_tool_spec
+from obo_lakehouse_guard.gateway.tool_registry import (
+    NamespacedToolRegistry,
+    sign_tool_spec,
+)
 from obo_lakehouse_guard.interfaces.protocols import (
     AuditSink,
     LakehouseQueryEngine,
     PolicyEnforcer,
     RefundRepository,
-    ToolRegistry,
     TokenVerifier,
+    ToolRegistry,
 )
 from obo_lakehouse_guard.storage.delta_abac import DeltaAbacEngine
 from obo_lakehouse_guard.storage.postgres_rls import PostgresRlsRepository
@@ -44,7 +47,9 @@ def register_default_tools(registry: ToolRegistry, signing_secret: str) -> None:
             description="Query Delta Lake orders_gold with OBO ABAC row filters and PII masking.",
             required_scope="delta:read",
             allowed_args=["region", "order_id", "limit"],
-            server_signature=sign_tool_spec("lakehouse", "query_orders", signing_secret),
+            server_signature=sign_tool_spec(
+                "lakehouse", "query_orders", signing_secret
+            ),
         ),
         ToolRegistrationRequest(
             namespaced_name="oltp.list_refunds",
@@ -370,7 +375,7 @@ def create_gateway_app(
 
     @app.get("/v1/baselines/unprotected")
     def unprotected_baselines() -> dict[str, int]:
-        """Diagnostic counts showing what a shared service principal would expose without RLS/ABAC."""
+        """Fixture counts from DuckDB and the PostgreSQL admin connection."""
         eu_orders = (
             lakehouse.count_orders_unprotected_baseline("EU")
             if isinstance(lakehouse, DeltaAbacEngine)
@@ -382,8 +387,8 @@ def create_gateway_app(
             else 0
         )
         return {
-            "shared_sp_eu_orders_exposed": eu_orders,
-            "shared_sp_eu_refunds_exposed": eu_refunds,
+            "diagnostic_eu_orders": eu_orders,
+            "diagnostic_eu_refunds": eu_refunds,
         }
 
     return app

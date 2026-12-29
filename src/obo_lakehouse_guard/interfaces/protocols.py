@@ -15,8 +15,7 @@ from obo_lakehouse_guard.domain.models import (
 class TokenVerifier(Protocol):
     """Verifies OBO bearer JWTs fail-closed with zero service-principal fallback."""
 
-    def verify_obo_token(self, token: str) -> OboClaims:
-        ...
+    def verify_obo_token(self, token: str) -> OboClaims: ...
 
 
 class RefundRepository(Protocol):
@@ -28,16 +27,14 @@ class RefundRepository(Protocol):
         *,
         region_filter: str | None = None,
         status_filter: str | None = None,
-    ) -> list[dict[str, Any]]:
-        ...
+    ) -> list[dict[str, Any]]: ...
 
     def approve_refund(
         self,
         claims: OboClaims,
         *,
         refund_id: str,
-    ) -> dict[str, Any]:
-        ...
+    ) -> dict[str, Any]: ...
 
 
 class LakehouseQueryEngine(Protocol):
@@ -58,14 +55,11 @@ class LakehouseQueryEngine(Protocol):
 class ToolRegistry(Protocol):
     """Registry enforcing signed MCP namespaces and Tool Capability Shadowing defense."""
 
-    def list_tools(self) -> list[ToolSpec]:
-        ...
+    def list_tools(self) -> list[ToolSpec]: ...
 
-    def register_tool(self, request: ToolRegistrationRequest) -> ToolSpec:
-        ...
+    def register_tool(self, request: ToolRegistrationRequest) -> ToolSpec: ...
 
-    def resolve_tool(self, requested_name: str) -> ToolSpec:
-        ...
+    def resolve_tool(self, requested_name: str) -> ToolSpec: ...
 
 
 class PolicyEnforcer(Protocol):
@@ -77,18 +71,14 @@ class PolicyEnforcer(Protocol):
         tool: ToolSpec,
         arguments: dict[str, Any],
         session_id: str,
-    ) -> None:
-        ...
+    ) -> None: ...
 
 
 class AuditSink(Protocol):
-    """Immutable append-only SIEM sink backed by Delta Lake."""
+    """Append-only application SIEM log backed by Delta Lake."""
 
-    def record(self, event: AuditEvent) -> None:
-        ...
+    def record(self, event: AuditEvent) -> None: ...
 
-    def query_events(self, limit: int = 200) -> list[dict[str, Any]]:
-        ...
+    def query_events(self, limit: int = 200) -> list[dict[str, Any]]: ...
 
-    def summary_metrics(self) -> dict[str, Any]:
-        ...
+    def summary_metrics(self) -> dict[str, Any]: ...

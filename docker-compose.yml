@@ -7,7 +7,7 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: obo_admin_local
     ports:
-      - "5434:5432"
+      - "127.0.0.1:5434:5432"
     volumes:
       - ./sql/init_rls.sql:/docker-entrypoint-initdb.d/01_init_rls.sql:ro
     healthcheck:
@@ -29,7 +29,7 @@ services:
       KEYCLOAK_ADMIN_PASSWORD: admin_local_demo
       KC_HOSTNAME_STRICT: "false"
     ports:
-      - "8082:8082"
+      - "127.0.0.1:8082:8082"
     volumes:
       - ./keycloak/realm-obo-guard.json:/opt/keycloak/data/import/realm-obo-guard.json:ro
     healthcheck:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -27,7 +28,9 @@ class Settings(BaseSettings):
     idp_host: str = "127.0.0.1"
     idp_port: int = 8082
     idp_issuer: str = "http://127.0.0.1:8082/realms/obo-guard"
-    idp_jwks_url: str = "http://127.0.0.1:8082/realms/obo-guard/protocol/openid-connect/certs"
+    idp_jwks_url: str = (
+        "http://127.0.0.1:8082/realms/obo-guard/protocol/openid-connect/certs"
+    )
     gateway_audience: str = "mcp-policy-gateway"
 
     gateway_host: str = "127.0.0.1"

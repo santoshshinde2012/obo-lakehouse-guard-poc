@@ -1,7 +1,7 @@
-.PHONY: setup up-local down-local up-docker down-docker verify test
+.PHONY: setup up-local down-local up-docker down-docker verify test mcp-smoke
 
 setup:
-	uv venv --python 3.13 .venv
+	uv venv --python 3.12 .venv
 	uv pip install --python .venv/bin/python -e ".[dev]"
 
 up-local:
@@ -18,6 +18,9 @@ down-docker:
 
 verify:
 	.venv/bin/python scripts/run_experiments.py
+
+mcp-smoke:
+	.venv/bin/python -m scripts.mcp_smoke
 
 test:
 	.venv/bin/pytest -v

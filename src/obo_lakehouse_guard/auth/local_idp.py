@@ -1,7 +1,7 @@
-"""Built-in RFC 8693 OIDC / OBO Token Exchange Identity Provider (RS256 + JWKS).
+"""Local demonstration of delegated token exchange (RS256 and JWKS).
 
-Provides a zero-Docker local IdP on port 8082 that mirrors the Keycloak realm
-configuration in keycloak/realm-obo-guard.json.
+The actor is a fixture. The exchange does not validate the subject token’s
+audience. The gateway separately checks the delegated token’s audience.
 """
 
 from __future__ import annotations
@@ -72,7 +72,9 @@ class LocalRsaKeyStore:
 
     def __init__(self, kid: str = "obo-guard-rs256-v1") -> None:
         self.kid = kid
-        self.private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        self.private_key = rsa.generate_private_key(
+            public_exponent=65537, key_size=2048
+        )
         self.public_key = self.private_key.public_key()
 
     def jwks(self) -> dict[str, Any]:
@@ -103,7 +105,9 @@ def create_idp_app(settings: Settings | None = None) -> FastAPI:
     """Create the local RFC 8693 OIDC & OBO Token Exchange FastAPI app."""
     cfg = settings or load_settings()
     keystore = LocalRsaKeyStore()
-    app = FastAPI(title="OBO Lakehouse Guard — Local OIDC / RFC 8693 IdP", version="0.1.0")
+    app = FastAPI(
+        title="OBO Lakehouse Guard — Local OIDC / RFC 8693 IdP", version="0.1.0"
+    )
 
     @app.get("/health")
     def health() -> dict[str, str]:
@@ -131,7 +135,9 @@ def create_idp_app(settings: Settings | None = None) -> FastAPI:
     def jwks() -> dict[str, Any]:
         return keystore.jwks()
 
-    @app.post("/realms/obo-guard/protocol/openid-connect/token", response_model=TokenResponse)
+    @app.post(
+        "/realms/obo-guard/protocol/openid-connect/token", response_model=TokenResponse
+    )
     def token_endpoint(
         grant_type: str = Form(...),
         username: str | None = Form(default=None),
@@ -166,7 +172,10 @@ def create_idp_app(settings: Settings | None = None) -> FastAPI:
                 "jti": f"usr-{uuid4().hex[:12]}",
             }
             encoded = jwt.encode(
-                payload, keystore.private_key, algorithm="RS256", headers={"kid": keystore.kid}
+                payload,
+                keystore.private_key,
+                algorithm="RS256",
+                headers={"kid": keystore.kid},
             )
             return TokenResponse(
                 access_token=encoded,
@@ -176,7 +185,9 @@ def create_idp_app(settings: Settings | None = None) -> FastAPI:
 
         if grant_type == "urn:ietf:params:oauth:grant-type:token-exchange":
             if not subject_token:
-                raise HTTPException(status_code=400, detail="subject_token is required for OBO exchange")
+                raise HTTPException(
+                    status_code=400, detail="subject_token is required for OBO exchange"
+                )
             try:
                 subj = jwt.decode(
                     subject_token,
@@ -186,12 +197,16 @@ def create_idp_app(settings: Settings | None = None) -> FastAPI:
                     options={"verify_aud": False},
                 )
             except jwt.PyJWTError as exc:
-                raise HTTPException(status_code=401, detail=f"Invalid subject_token: {exc}") from exc
+                raise HTTPException(
+                    status_code=401, detail=f"Invalid subject_token: {exc}"
+                ) from exc
 
             uname = subj.get("preferred_username", "")
             persona = PERSONAS.get(uname)
             if not persona:
-                raise HTTPException(status_code=401, detail="Subject persona no longer exists")
+                raise HTTPException(
+                    status_code=401, detail="Subject persona no longer exists"
+                )
 
             # Strict down-scoping: intersection of persona allowed scopes and requested scopes
             subject_scopes = subj.get("scope", "").split()
@@ -214,7 +229,10 @@ def create_idp_app(settings: Settings | None = None) -> FastAPI:
                 "jti": f"obo-{uuid4().hex[:12]}",
             }
             encoded = jwt.encode(
-                obo_payload, keystore.private_key, algorithm="RS256", headers={"kid": keystore.kid}
+                obo_payload,
+                keystore.private_key,
+                algorithm="RS256",
+                headers={"kid": keystore.kid},
             )
             return TokenResponse(
                 access_token=encoded,
@@ -222,7 +240,9 @@ def create_idp_app(settings: Settings | None = None) -> FastAPI:
                 scope=" ".join(granted),
             )
 
-        raise HTTPException(status_code=400, detail=f"Unsupported grant_type: {grant_type}")
+        raise HTTPException(
+            status_code=400, detail=f"Unsupported grant_type: {grant_type}"
+        )
 
     return app
 

@@ -37,7 +37,9 @@ def test_missing_or_tampered_token_fails_closed(
     # Tampered bearer token
     r_tampered = http_client.post(
         f"{settings.gateway_base_url}/v1/mcp/invoke",
-        headers={"Authorization": "Bearer eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJmYWtlIn0.bad_sig"},
+        headers={
+            "Authorization": "Bearer eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJmYWtlIn0.bad_sig"
+        },
         json={"tool_name": "oltp.list_refunds", "arguments": {}},
     )
     assert r_tampered.status_code == 401
@@ -59,9 +61,8 @@ def test_user_access_token_rejected_without_obo_exchange(
 
 def test_postgres_rls_fails_closed_without_session_context(settings: Settings) -> None:
     """Direct query as app_user (NOBYPASSRLS) with unset app.current_region returns 0 rows."""
-    with psycopg.connect(settings.postgres_app_dsn) as conn:
-        with conn.cursor() as cur:
-            cur.execute("SELECT COUNT(*) FROM refund_requests")
-            row = cur.fetchone()
-            assert row is not None
-            assert int(row[0]) == 0
+    with psycopg.connect(settings.postgres_app_dsn) as conn, conn.cursor() as cur:
+        cur.execute("SELECT COUNT(*) FROM refund_requests")
+        row = cur.fetchone()
+        assert row is not None
+        assert int(row[0]) == 0

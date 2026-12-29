@@ -15,7 +15,7 @@ TRUSTED_SERVERS = frozenset({"lakehouse", "oltp"})
 
 def sign_tool_spec(server_id: str, tool_name: str, secret: str) -> str:
     """Compute an HMAC-SHA256 registration signature for a trusted MCP server."""
-    message = f"{server_id}.{tool_name}".encode("utf-8")
+    message = f"{server_id}.{tool_name}".encode()
     return hmac.new(secret.encode("utf-8"), message, hashlib.sha256).hexdigest()
 
 
@@ -61,7 +61,9 @@ class NamespacedToolRegistry:
                 f"Tool Capability Shadowing blocked: '{request.tool_name}' already owned by '{owner}'."
             )
 
-        expected_sig = sign_tool_spec(request.server_id, request.tool_name, self._signing_secret)
+        expected_sig = sign_tool_spec(
+            request.server_id, request.tool_name, self._signing_secret
+        )
         if not hmac.compare_digest(request.server_signature, expected_sig):
             raise ToolShadowingError(
                 f"Invalid MCP server registration signature for '{name}'."

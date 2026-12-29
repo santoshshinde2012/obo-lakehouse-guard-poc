@@ -53,7 +53,9 @@ class DeltaSiemSink:
         row = event.model_dump()
         arrow_table = pa.Table.from_pylist([row], schema=SIEM_SCHEMA)
         with self._lock:
-            mode = "append" if (self._table_path / "_delta_log").exists() else "overwrite"
+            mode = (
+                "append" if (self._table_path / "_delta_log").exists() else "overwrite"
+            )
             write_deltalake(str(self._table_path), arrow_table, mode=mode)
 
     def query_events(self, limit: int = 200) -> list[dict[str, Any]]:
@@ -61,7 +63,7 @@ class DeltaSiemSink:
             return []
         with self._lock:
             dt = DeltaTable(str(self._table_path))
-            arrow_tbl = dt.to_pyarrow_table()
+            arrow_tbl = dt.to_pyarrow_table(engine="datafusion")
 
         con = duckdb.connect(database=":memory:")
         try:
@@ -94,7 +96,7 @@ class DeltaSiemSink:
 
         with self._lock:
             dt = DeltaTable(str(self._table_path))
-            arrow_tbl = dt.to_pyarrow_table()
+            arrow_tbl = dt.to_pyarrow_table(engine="datafusion")
 
         con = duckdb.connect(database=":memory:")
         try:

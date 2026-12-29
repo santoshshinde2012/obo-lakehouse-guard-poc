@@ -45,10 +45,17 @@ for _ in $(seq 1 30); do
     sleep 0.5
 done
 
-"$PG_BIN/psql" -h 127.0.0.1 -p 5434 -U postgres -d postgres -tc "SELECT 1 FROM pg_database WHERE datname = 'obo_guard'" | grep -q 1 || \
+# init_rls.sql resets the fixture. Never run it against an unrelated server on 5434.
+actual_data="$("$PG_BIN/psql" -XAt -h 127.0.0.1 -p 5434 -U postgres -d postgres -c 'SHOW data_directory')"
+if [[ ! "$actual_data" -ef "$PGDATA" ]]; then
+    echo "Refusing to reset an unexpected PostgreSQL cluster." >&2
+    exit 1
+fi
+
+"$PG_BIN/psql" -X -h 127.0.0.1 -p 5434 -U postgres -d postgres -tc "SELECT 1 FROM pg_database WHERE datname = 'obo_guard'" | grep -q 1 || \
     "$PG_BIN/createdb" -h 127.0.0.1 -p 5434 -U postgres obo_guard
 
-"$PG_BIN/psql" -h 127.0.0.1 -p 5434 -U postgres -d obo_guard -v ON_ERROR_STOP=1 -f "$ROOT_DIR/sql/init_rls.sql" >/dev/null
+"$PG_BIN/psql" -X -h 127.0.0.1 -p 5434 -U postgres -d obo_guard -v ON_ERROR_STOP=1 -f "$ROOT_DIR/sql/init_rls.sql" >/dev/null
 
 PYTHON="$ROOT_DIR/.venv/bin/python"
 
@@ -79,6 +86,10 @@ for url in "http://127.0.0.1:8082/health" "http://127.0.0.1:8102/health" "http:/
         fi
         sleep 0.5
     done
+    if ! curl --max-time 5 -fsS "$url" >/dev/null; then
+        echo "Health check failed at $url. See .runtime logs." >&2
+        exit 1
+    fi
 done
 
 echo "OBO Lakehouse Guard local stack is UP:"

@@ -63,7 +63,7 @@ class DeltaAbacEngine:
         """Execute an ABAC-governed DuckDB query over Delta Lake orders_gold."""
         self.ensure_seeded()
         dt = DeltaTable(str(self._table_path))
-        arrow_tbl = dt.to_pyarrow_table()
+        arrow_tbl = dt.to_pyarrow_table(engine="datafusion")
 
         con = duckdb.connect(database=":memory:")
         try:
@@ -126,10 +126,10 @@ class DeltaAbacEngine:
         return masked_rows, masked_count
 
     def count_orders_unprotected_baseline(self, region: str) -> int:
-        """Diagnostic count showing what an ungoverned shared SP would leak."""
+        """DuckDB count without a caller predicate."""
         self.ensure_seeded()
         dt = DeltaTable(str(self._table_path))
-        arrow_tbl = dt.to_pyarrow_table()
+        arrow_tbl = dt.to_pyarrow_table(engine="datafusion")
         con = duckdb.connect(database=":memory:")
         try:
             con.register("orders_gold", arrow_tbl)

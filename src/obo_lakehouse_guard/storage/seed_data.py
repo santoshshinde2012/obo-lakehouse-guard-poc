@@ -87,9 +87,39 @@ def build_refund_request_rows() -> list[dict[str, Any]]:
     """Return 18 synthetic operational refund requests (6 APAC, 6 EU, 6 NA)."""
     rows: list[dict[str, Any]] = []
     regions = [
-        ("APAC", ["Aiko Sato", "Kenji Mori", "Mei Lin", "Arjun Mehta", "Sora Takahashi", "Min-ji Park"]),
-        ("EU", ["Lukas Schneider", "Elena Rossi", "Claire Dubois", "Mateo Alvarez", "Freja Lindqvist", "Bram De Vries"]),
-        ("NA", ["Jordan Brooks", "Maya Carter", "Ethan Ramirez", "Chloe Bennett", "Noah Patel", "Ava Morgan"]),
+        (
+            "APAC",
+            [
+                "Aiko Sato",
+                "Kenji Mori",
+                "Mei Lin",
+                "Arjun Mehta",
+                "Sora Takahashi",
+                "Min-ji Park",
+            ],
+        ),
+        (
+            "EU",
+            [
+                "Lukas Schneider",
+                "Elena Rossi",
+                "Claire Dubois",
+                "Mateo Alvarez",
+                "Freja Lindqvist",
+                "Bram De Vries",
+            ],
+        ),
+        (
+            "NA",
+            [
+                "Jordan Brooks",
+                "Maya Carter",
+                "Ethan Ramirez",
+                "Chloe Bennett",
+                "Noah Patel",
+                "Ava Morgan",
+            ],
+        ),
     ]
     reasons = [
         "Duplicate invoice charge",

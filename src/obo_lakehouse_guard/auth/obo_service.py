@@ -6,7 +6,10 @@ import jwt
 from jwt import PyJWKClient
 
 from obo_lakehouse_guard.config import Settings
-from obo_lakehouse_guard.domain.exceptions import TokenExpiredError, TokenValidationError
+from obo_lakehouse_guard.domain.exceptions import (
+    TokenExpiredError,
+    TokenValidationError,
+)
 from obo_lakehouse_guard.domain.models import OboClaims, PersonaRole, Region
 
 
@@ -22,7 +25,9 @@ class OboTokenService:
 
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
-        self._jwks_client = PyJWKClient(settings.idp_jwks_url, cache_keys=True, lifespan=300)
+        self._jwks_client = PyJWKClient(
+            settings.idp_jwks_url, cache_keys=True, lifespan=300
+        )
 
     def verify_obo_token(self, token: str) -> OboClaims:
         if not token or not token.strip():

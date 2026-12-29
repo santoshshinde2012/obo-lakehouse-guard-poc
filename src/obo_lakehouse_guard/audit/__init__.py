@@ -1,1 +1,1 @@
-"""Immutable Delta Lake SIEM audit log."""
+"""Local Delta Lake SIEM audit log."""

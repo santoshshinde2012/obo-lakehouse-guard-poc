@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
 from uuid import uuid4
@@ -109,12 +109,10 @@ class ToolCallResult(BaseModel):
 
 
 class AuditEvent(BaseModel):
-    """Immutable SIEM audit record persisted to Delta Lake."""
+    """SIEM audit record persisted to Delta Lake."""
 
     event_id: str = Field(default_factory=lambda: f"evt-{uuid4().hex[:12]}")
-    timestamp_utc: str = Field(
-        default_factory=lambda: datetime.now(timezone.utc).isoformat()
-    )
+    timestamp_utc: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
     decision: str  # ALLOW | DENY | SECURITY_ALERT
     decision_code: str
     http_status: int

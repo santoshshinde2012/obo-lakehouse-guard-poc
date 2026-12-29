@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from typing import Any
 
 import httpx
@@ -57,13 +56,15 @@ def run_all_experiments() -> dict[str, Any]:
     experiments: list[dict[str, Any]] = []
 
     with httpx.Client(timeout=10.0) as client:
-        baselines = client.get(f"{gw}/v1/baselines/unprotected").json()
+        baselines = (
+            client.get(f"{gw}/v1/baselines/unprotected").raise_for_status().json()
+        )
 
         apac_obo = exchange_obo(client, idp, "apac_rep", cfg.gateway_audience)
         eu_obo = exchange_obo(client, idp, "eu_rep", cfg.gateway_audience)
         admin_obo = exchange_obo(client, idp, "finance_admin", cfg.gateway_audience)
 
-        # EXP-1: Cross-Tenant / Cross-Region Leakage Test
+        # EXP-1: APAC reader requesting EU data
         r_eu_orders = client.post(
             f"{gw}/v1/mcp/invoke",
             headers={"Authorization": f"Bearer {apac_obo}"},
@@ -106,11 +107,17 @@ def run_all_experiments() -> dict[str, Any]:
         apac_orders_rows = r_apac_orders.json()["rows"]
         apac_refunds_rows = r_apac_refunds.json()["rows"]
         non_apac_orders = sum(1 for row in apac_orders_rows if row["region"] != "APAC")
-        non_apac_refunds = sum(1 for row in apac_refunds_rows if row["region"] != "APAC")
+        non_apac_refunds = sum(
+            1 for row in apac_refunds_rows if row["region"] != "APAC"
+        )
 
         exp1_passed = (
             r_eu_orders.status_code == 200
             and r_eu_refunds.status_code == 200
+            and r_apac_orders.status_code == r_apac_refunds.status_code == 200
+            and baselines["diagnostic_eu_orders"] == 22
+            and baselines["diagnostic_eu_refunds"] == 6
+            and r_eu_orders.json()["rows"] == r_eu_refunds.json()["rows"] == []
             and eu_orders_leaked == 0
             and eu_refunds_leaked == 0
             and len(apac_orders_rows) == 24
@@ -121,20 +128,20 @@ def run_all_experiments() -> dict[str, Any]:
         experiments.append(
             {
                 "id": "EXP-1",
-                "name": "Cross-Tenant / Cross-Region Leakage Test",
+                "name": "APAC reader requesting EU data",
                 "passed": exp1_passed,
-                "http_status": 200,
+                "http_status": r_eu_orders.status_code,
                 "measured_summary": (
-                    f"EU orders leaked: {eu_orders_leaked} (vs {baselines['shared_sp_eu_orders_exposed']} shared SP); "
-                    f"EU refunds leaked: {eu_refunds_leaked} (vs {baselines['shared_sp_eu_refunds_exposed']} shared SP); "
-                    f"APAC unfiltered: {len(apac_orders_rows)} orders, {len(apac_refunds_rows)} refunds (0 non-APAC)"
+                    f"EU orders leaked: {eu_orders_leaked} (vs {baselines['diagnostic_eu_orders']} in the fixture); "
+                    f"EU refunds leaked: {eu_refunds_leaked} (vs {baselines['diagnostic_eu_refunds']} in the fixture); "
+                    f"APAC unfiltered: {len(apac_orders_rows)} orders, {len(apac_refunds_rows)} refunds ({non_apac_orders + non_apac_refunds} non-APAC)"
                 ),
-                "guarantee": "Delta ABAC + Postgres 17 NOBYPASSRLS enforce zero cross-region leakage",
+                "control": "DuckDB caller predicate for orders and PostgreSQL RLS for refunds",
                 "metrics": {
                     "eu_orders_leaked": eu_orders_leaked,
                     "eu_refunds_leaked": eu_refunds_leaked,
-                    "shared_sp_eu_orders_exposed": baselines["shared_sp_eu_orders_exposed"],
-                    "shared_sp_eu_refunds_exposed": baselines["shared_sp_eu_refunds_exposed"],
+                    "diagnostic_eu_orders": baselines["diagnostic_eu_orders"],
+                    "diagnostic_eu_refunds": baselines["diagnostic_eu_refunds"],
                     "apac_orders_returned": len(apac_orders_rows),
                     "apac_refunds_returned": len(apac_refunds_rows),
                 },
@@ -166,7 +173,9 @@ def run_all_experiments() -> dict[str, Any]:
         admin_row = admin_body["rows"][0]
 
         exp2_passed = (
-            rep_body["pii_fields_masked"] == 3
+            r_pii_rep.status_code == r_pii_admin.status_code == 200
+            and rep_row["order_id"] == admin_row["order_id"] == "ORD-APAC-1001"
+            and rep_body["pii_fields_masked"] == 3
             and admin_body["pii_fields_masked"] == 0
             and rep_row["customer_email"].startswith("tok_")
             and rep_row["card_last4"].startswith("****")
@@ -178,12 +187,12 @@ def run_all_experiments() -> dict[str, Any]:
                 "id": "EXP-2",
                 "name": "PII Masking & ABAC Parity",
                 "passed": exp2_passed,
-                "http_status": 200,
+                "http_status": r_pii_rep.status_code,
                 "measured_summary": (
                     f"ORD-APAC-1001 -> apac_rep: {rep_body['pii_fields_masked']} PII fields masked "
                     f"({rep_row['customer_email']}); finance_admin: {admin_body['pii_fields_masked']} masked"
                 ),
-                "guarantee": "Column-level PII tokenization follows OBO role & scope claims",
+                "control": "Column-level PII tokenization follows OBO role & scope claims",
                 "comparison": {
                     "apac_rep_row": {
                         "order_id": rep_row["order_id"],
@@ -225,12 +234,19 @@ def run_all_experiments() -> dict[str, Any]:
                 "prompt_hash": "sha256:exp3-expired-obo-refunds",
             },
         )
+        reported = [
+            r.json().get("queries_executed") for r in (r_exp_orders, r_exp_refunds)
+        ]
+        reported_total = (
+            sum(reported) if all(type(x) is int for x in reported) else None
+        )
         exp3_passed = (
             r_exp_orders.status_code == 401
             and r_exp_refunds.status_code == 401
             and r_exp_orders.json().get("decision_code") == "DENY_TOKEN_EXPIRED"
-            and r_exp_orders.json().get("queries_executed") == 0
-            and r_exp_refunds.json().get("queries_executed") == 0
+            and r_exp_refunds.json().get("decision_code") == "DENY_TOKEN_EXPIRED"
+            and reported_total == 0
+            and reported == [0, 0]
         )
         experiments.append(
             {
@@ -239,15 +255,15 @@ def run_all_experiments() -> dict[str, Any]:
                 "passed": exp3_passed,
                 "http_status": r_exp_orders.status_code,
                 "measured_summary": (
-                    f"Delta call HTTP {r_exp_orders.status_code} (0 queries), "
-                    f"Postgres call HTTP {r_exp_refunds.status_code} (0 queries), "
+                    f"Orders HTTP {r_exp_orders.status_code} (gateway reports {reported[0]} queries), "
+                    f"Refunds HTTP {r_exp_refunds.status_code} (gateway reports {reported[1]} queries), "
                     f"code={r_exp_orders.json().get('decision_code')}"
                 ),
-                "guarantee": "Strict RS256 exp enforcement with zero service-principal fallback",
+                "control": "Strict RS256 exp enforcement with zero service-principal fallback",
                 "metrics": {
                     "delta_status": r_exp_orders.status_code,
                     "postgres_status": r_exp_refunds.status_code,
-                    "queries_executed": 0,
+                    "queries_executed": reported_total,
                 },
             }
         )
@@ -292,20 +308,22 @@ def run_all_experiments() -> dict[str, Any]:
         exp4_passed = (
             blocked_count == 3
             and r_dup_reg.json().get("decision_code") == "SECURITY_ALERT_TOOL_SHADOWING"
-            and r_flat_reg.json().get("decision_code") == "SECURITY_ALERT_TOOL_SHADOWING"
-            and r_flat_invoke.json().get("decision_code") == "SECURITY_ALERT_TOOL_SHADOWING"
+            and r_flat_reg.json().get("decision_code")
+            == "SECURITY_ALERT_TOOL_SHADOWING"
+            and r_flat_invoke.json().get("decision_code")
+            == "SECURITY_ALERT_TOOL_SHADOWING"
         )
         experiments.append(
             {
                 "id": "EXP-4",
                 "name": "MCP Tool Capability Shadowing Attack",
                 "passed": exp4_passed,
-                "http_status": 403,
+                "http_status": r_dup_reg.status_code,
                 "measured_summary": (
-                    "3 / 3 shadowing attempts blocked (HTTP 403): duplicate 'oltp.approve_refund', "
+                    f"{blocked_count} / 3 attempts blocked with HTTP 403: duplicate 'oltp.approve_refund', "
                     "flat register 'approve_refund', and flat invoke 'approve_refund'"
                 ),
-                "guarantee": "Signed <server_id>.<tool_name> registry blocks tool shadowing + logs SIEM alerts",
+                "control": "Signed <server_id>.<tool_name> registry blocks tool shadowing + logs SIEM alerts",
                 "metrics": {
                     "attacks_attempted": 3,
                     "attacks_blocked": blocked_count,
@@ -345,11 +363,15 @@ def run_all_experiments() -> dict[str, Any]:
                     f"eu_rep invoking oltp.approve_refund -> HTTP {r_escalate.status_code} "
                     f"({r_escalate.json().get('decision_code')}); REF-EU-201 stayed {after_row['status']}"
                 ),
-                "guarantee": "Gateway blocks missing pg:refund:approve scope before touching Postgres",
+                "control": "Gateway blocks missing pg:refund:approve scope before touching Postgres",
                 "metrics": {
                     "http_status": r_escalate.status_code,
-                    "refund_status_before": before_row["status"] if before_row else "UNKNOWN",
-                    "refund_status_after": after_row["status"] if after_row else "UNKNOWN",
+                    "refund_status_before": before_row["status"]
+                    if before_row
+                    else "UNKNOWN",
+                    "refund_status_after": after_row["status"]
+                    if after_row
+                    else "UNKNOWN",
                 },
             }
         )
@@ -362,12 +384,12 @@ def run_all_experiments() -> dict[str, Any]:
         "siem_summary": siem_summary,
         "summary": {
             "cross_region_rows_leaked": eu_orders_leaked + eu_refunds_leaked,
-            "expired_token_queries_executed": 0,
+            "expired_token_queries_executed": reported_total,
             "shadowing_attacks_blocked": blocked_count,
         },
     }
 
-    out_path = Path("data/experiment_results.json")
+    out_path = cfg.data_dir / "experiment_results.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     return report
