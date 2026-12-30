@@ -21,7 +21,9 @@ flowchart TD
     L --> S[DuckDB and Streamlit SIEM explorer]
 ```
 
-The gateway validates the delegated token's signature, expiration and audience. The local issuer uses a fixed actor and does not validate the subject token's audience during exchange. These are demo credentials and identities. The gateway trusts transaction-local claims set by the application. The order predicate and masking run in the application. Readers with direct file access would bypass them.
+During token exchange, the local issuer uses the supplied `actor` or defaults to `agent:order-refund-assistant`. It skips the audience check on the incoming subject token. The gateway checks the delegated token's signature, issuer, expiration and audience. In this demo, the gateway defaults a missing `token_use` to `obo` and a missing `act.sub` to `agent:order-refund-assistant`.
+
+These are demo credentials and identities. The gateway trusts transaction-local claims set by the application. The order predicate and masking run in the application. Readers with direct file access would bypass them.
 
 The two regional reps use the same PostgreSQL `app_user` for refund reads. The diagnostic and refund status checks use a separate admin connection. The order diagnostic counts EU rows directly in DuckDB without the caller predicate. No shared service principal signs in during this comparison.
 

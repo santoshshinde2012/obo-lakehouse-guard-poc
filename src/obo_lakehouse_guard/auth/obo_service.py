@@ -14,13 +14,12 @@ from obo_lakehouse_guard.domain.models import OboClaims, PersonaRole, Region
 
 
 class OboTokenService:
-    """Validates RFC 8693 On-Behalf-Of (OBO) JWTs strictly fail-closed.
+    """Validate delegated JWTs for the demo gateway.
 
-    Security invariants:
-    - Verifies RS256 signature against the IdP JWKS endpoint (Local IdP or Keycloak).
-    - Enforces issuer, audience, and strict expiration (zero leeway).
-    - Rejects non-OBO user tokens or missing actor claims.
-    - NEVER falls back to an application service principal.
+    Check the RS256 signature, issuer, audience and expiration with zero leeway.
+    Reject explicit token_use values other than "obo". If token_use is missing,
+    assume "obo". If act.sub is missing, use "agent:order-refund-assistant".
+    Never fall back to an application service principal.
     """
 
     def __init__(self, settings: Settings) -> None:
